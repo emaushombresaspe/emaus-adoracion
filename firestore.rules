@@ -1,0 +1,34 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cada participante se identifica anónimamente en su navegador.
+    // Los nombres quedan privados para su titular y no son públicos.
+    match /perfiles/{uid} {
+      allow read, create, update: if request.auth != null
+        && request.auth.uid == uid
+        && (request.method == 'get' || request.resource.data.keys().hasOnly(['nombre', 'actualizado']))
+        && (request.method == 'get' || (request.resource.data.nombre is string
+          && request.resource.data.nombre.size() >= 3
+          && request.resource.data.nombre.size() <= 90));
+      allow delete: if false;
+    }
+
+    // Sólo se publican IDs anónimos y horas, nunca nombres.
+    match /turnos/{docId} {
+      allow get, list: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'hora', 'fecha', 'creado'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.hora is string
+        && request.resource.data.hora.matches('^([01][0-9]|2[0-3]):00$')
+        && request.resource.data.fecha is string
+        && request.resource.data.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && docId == request.resource.data.fecha + '_' + request.resource.data.hora + '_' + request.auth.uid
+        && request.resource.data.creado == request.time;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
