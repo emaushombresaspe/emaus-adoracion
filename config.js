@@ -8,9 +8,6 @@ window.EMAUS_CONFIG = {
     messagingSenderId: '1038384250097',
     appId: '1:1038384250097:web:b7524b8eb3a7b368a8fd50'
   },
-  // COMPLETAR antes de abrir inscripciones. Formato AAAA-MM-DD.
-  fecha: '',
-  lugar: 'Emaús Aspe',
-  horaInicio: 9,
-  horaFin: 21 // última hora incluida, entre 0 y 23
+  lugar: 'Casa de Espiritualidad Diego Hernández',
+  dias: [{fecha:'2027-01-22',inicio:16,fin:22},{fecha:'2027-01-23',inicio:0,fin:20},{fecha:'2027-01-24',inicio:0,fin:15}]
 };

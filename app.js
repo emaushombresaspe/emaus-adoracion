@@ -1,68 +1,20 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { getFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, serverTimestamp, writeBatch } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-
-const cfg = window.EMAUS_CONFIG;
-const $ = (id) => document.getElementById(id);
-const slotsEl = $('slots'), notice = $('notice'), form = $('signup'), submit = $('submit');
-let uid = null, db = null, records = [], selected = new Set(), busy = false, ready = false;
-const date = cfg.fecha;
-const hours = Array.from({length: Math.max(0, Math.min(24, cfg.horaFin - cfg.horaInicio + 1))}, (_,i) => `${String(cfg.horaInicio+i).padStart(2,'0')}:00`);
-const eventOK = /^\d{4}-\d{2}-\d{2}$/.test(date) && hours.length > 0;
-$('event-title').textContent = eventOK ? `Adoración · ${date.split('-').reverse().join('/')}` : 'Próxima adoración';
-$('event-meta').textContent = eventOK ? `${cfg.lugar} · Elige las horas en las que puedes acompañar al Señor.` : 'La organización debe configurar la fecha antes de abrir inscripciones.';
-function msg(text, error=false){notice.textContent=text;notice.classList.toggle('error',error)}
-function own(h){return records.some(r=>r.uid===uid && r.hora===h)}
-function count(h){return records.filter(r=>r.hora===h).length}
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import {getAuth,signInAnonymously} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getFirestore,collection,doc,onSnapshot,query,where,runTransaction,writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+const cfg=window.EMAUS_CONFIG,$=id=>document.getElementById(id), pad=h=>String(h).padStart(2,'0'), hours=cfg.dias.flatMap(d=>Array.from({length:d.fin-d.inicio},(_,i)=>d.fecha+'_'+pad(d.inicio+i)));
+let day=0, occupied=new Set(), own=new Set(), selected=new Set(), db,uid,busy=false,publicReady=false,privateReady=false;
+const label=k=>{const [d,h]=k.split('_');return d.slice(8)+'/01 · '+h+':00–'+pad(Number(h)+1)+':00'};
+const seats=k=>[k+'_1',k+'_2'], count=k=>seats(k).filter(x=>occupied.has(x)).length, mine=k=>seats(k).find(x=>own.has(x)), ready=()=>publicReady&&privateReady;
+function msg(t,e=false){$('notice').textContent=t;$('notice').classList.toggle('error',e)}
+$('event-title').textContent='22, 23 y 24 de enero de 2027';$('event-meta').textContent=cfg.lugar;
 function render(){
-  $('total').textContent = records.length;
-  $('covered').textContent = hours.filter(h=>count(h)>0).length;
-  $('free').textContent = hours.filter(h=>count(h)===0).length;
-  slotsEl.replaceChildren();
-  for(const h of hours){
-    const b=document.createElement('button');b.type='button';b.className='slot'+(count(h)?' occupied':'')+(selected.has(h)?' selected':'');
-    b.disabled=!ready||busy;
-    const strong=document.createElement('strong');strong.textContent=h;
-    const sub=document.createElement('span');sub.textContent=selected.has(h)?'Seleccionado':own(h)?'Tu turno · toca para cancelar':count(h)?`${count(h)} ${count(h)===1?'adorador':'adoradores'}`:'Sin cubrir';
-    b.append(strong,sub);
-    b.addEventListener('click',async()=>{
-      if(own(h)){
-        if(!confirm(`¿Cancelar tu inscripción de las ${h}?`))return;
-        try {busy=true;render();await deleteDoc(doc(db,'turnos',`${date}_${h}_${uid}`));msg('Turno cancelado correctamente.');}
-        catch(e){msg('No se ha podido cancelar. Comprueba tu conexión.',true)}
-        finally{busy=false;render()}return;
-      }
-      if(selected.has(h))selected.delete(h);else selected.add(h);render();
-    });
-    slotsEl.append(b);
-  }
-  $('my-bookings').textContent = uid && records.some(r=>r.uid===uid) ? `Tus turnos: ${records.filter(r=>r.uid===uid).map(r=>r.hora).sort().join(', ')}. Pulsa uno para cancelarlo.` : '';
-  submit.disabled=!ready||busy||selected.size===0;
+ $('total').textContent=hours.reduce((n,k)=>n+count(k),0);$('covered').textContent=hours.filter(k=>count(k)>0).length;$('free').textContent=hours.filter(k=>!count(k)).length;
+ $('days').replaceChildren();cfg.dias.forEach((d,i)=>{const b=document.createElement('button');b.textContent=['Viernes 22','Sábado 23','Domingo 24'][i];b.setAttribute('aria-pressed',String(day===i));b.onclick=()=>{day=i;render()};$('days').append(b)});
+ $('slots').replaceChildren();for(const k of hours.filter(k=>k.startsWith(cfg.dias[day].fecha))){const b=document.createElement('button');b.type='button';b.className='slot'+(count(k)?' occupied':'')+(selected.has(k)?' selected':'');b.disabled=!ready()||busy||(!mine(k)&&count(k)>=2&&!selected.has(k));const a=document.createElement('strong'),s=document.createElement('span');a.textContent=label(k).split(' · ')[1];s.textContent=mine(k)?'Tu turno · cancelar':selected.has(k)?'Seleccionado':count(k)===2?'Completo · 2/2':count(k)===1?'Cubierto · 1/2':'Sin cubrir · 0/2';b.append(a,s);b.onclick=async()=>{if(mine(k)){if(!confirm('¿Cancelar '+label(k)+'?'))return;busy=true;render();try{const id=mine(k),batch=writeBatch(db);batch.delete(doc(db,'plazas',id));batch.delete(doc(db,'reservas',id));await batch.commit();msg('Turno cancelado.')}catch{msg('No se pudo cancelar.',true)}finally{busy=false;render()}return}if(selected.has(k))selected.delete(k);else selected.add(k);render()};$('slots').append(b)}
+ $('my-bookings').textContent=(selected.size?'Seleccionados: '+[...selected].map(label).join('; ')+'. ':'')+(own.size?'Tus turnos: '+[...own].map(x=>label(x.slice(0,-2))).join('; '):'');$('submit').disabled=!ready()||busy||!selected.size;
 }
-render();
-if(!eventOK){$('connection').textContent='Pendiente de configurar';msg('La organización debe indicar la fecha en config.js.',true)}
-else {
-  try{
-    const app=initializeApp(cfg.firebase);db=getFirestore(app);const auth=getAuth(app);
-    $('connection').textContent='Conectando…';
-    onAuthStateChanged(auth, user=>{uid=user?.uid??null;ready=!!uid;render()});
-    await signInAnonymously(auth);
-    onSnapshot(collection(db,'turnos'),snap=>{
-      records=snap.docs.map(d=>d.data()).filter(r=>r.fecha===date && hours.includes(r.hora));
-      $('connection').textContent='Inscripciones conectadas';$('connection').classList.add('live');render();
-    },err=>{ready=false;$('connection').textContent='Sin conexión';msg('No se pueden consultar turnos. Revisa las reglas de Firestore.',true);render()});
-  }catch(e){ready=false;$('connection').textContent='Error de conexión';msg('No se ha podido conectar. Comprueba que Anonymous está activado en Firebase Authentication.',true);render()}
-}
-form.addEventListener('submit',async e=>{
-  e.preventDefault();if(!ready||busy||!selected.size)return;
-  const nombre=$('fullname').value.trim().replace(/\s+/g,' ');
-  if(nombre.length<3||nombre.length>90){msg('Introduce un nombre y apellidos válidos.',true);return}
-  busy=true;render();
-  try{
-    await setDoc(doc(db,'perfiles',uid),{nombre,actualizado:serverTimestamp()});
-    const batch=writeBatch(db);
-    for(const h of selected)batch.set(doc(db,'turnos',`${date}_${h}_${uid}`),{uid,hora:h,fecha:date,creado:serverTimestamp()});
-    await batch.commit();selected.clear();msg('Inscripción confirmada. Puedes cancelar tus turnos desde este mismo navegador.');
-  }catch(e){msg('No se pudo guardar la inscripción. Comprueba los permisos y la conexión.',true)}
-  finally{busy=false;render()}
-});
+render();try{const app=initializeApp(cfg.firebase),auth=getAuth(app);db=getFirestore(app);uid=(await signInAnonymously(auth)).user.uid;
+const fail=()=>{publicReady=privateReady=false;$('connection').textContent='Sin conexión';msg('No se pueden consultar las inscripciones. Revisa Firebase.',true);render()};const status=()=>{if(ready())$('connection').textContent='Inscripciones conectadas';render()};
+onSnapshot(collection(db,'plazas'),s=>{occupied=new Set(s.docs.map(d=>d.id));publicReady=true;status()},fail);onSnapshot(query(collection(db,'reservas'),where('uid','==',uid)),s=>{own=new Set(s.docs.map(d=>d.id));privateReady=true;status()},fail);
+}catch(e){$('connection').textContent='Error de conexión';msg('Comprueba la autenticación de Firebase.',true)}
+$('signup').onsubmit=async e=>{e.preventDefault();if(!ready()||busy)return;const nombre=$('fullname').value.trim();if(nombre.length<3||nombre.length>90)return msg('Introduce un nombre válido.',true);busy=true;render();let ok=0,failed=[];for(const k of [...selected]){try{await runTransaction(db,async tx=>{const refs=seats(k).map(id=>doc(db,'plazas',id)),snap=await Promise.all(refs.map(r=>tx.get(r)));const i=snap.findIndex(s=>!s.exists());if(i<0)throw Error('Completo');tx.set(refs[i],{ocupada:true});tx.set(doc(db,'reservas',seats(k)[i]),{uid,nombre})});selected.delete(k);ok++}catch{failed.push(label(k))}}busy=false;msg(`${ok} turno(s) confirmado(s).`+(failed.length?' No reservados: '+failed.join('; '):''),!!failed.length);render()};
