@@ -11,3 +11,9 @@
 .slot.selected span{color:#e4e9e1}
 .slot.coverage-full:disabled{opacity:1}
 .dot-free{background:#c78d8d}.dot-busy{background:#8da582}
+
+/* Identidad de la Basílica: el archivo original, sin alterar la paleta. */
+.brand-basilica{display:flex;align-items:center;gap:14px;color:var(--olive);font-size:11px;letter-spacing:.18em;font-weight:700}
+.brand-basilica img,.basilica-mark{width:62px;height:62px;object-fit:contain;display:block}
+.basilica-mark{width:56px;height:56px}
+@media(max-width:520px){.brand-basilica img,.basilica-mark{width:44px;height:44px}.logo{gap:8px}.logo-copy{letter-spacing:.08em}}
